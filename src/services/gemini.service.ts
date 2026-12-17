@@ -35,10 +35,6 @@ export class GeminiServiceError extends Error {
   }
 }
 
-const apiBaseUrl = 'https://generativelanguage.googleapis.com/v1beta';
-const websocketBaseUrl =
-  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
-
 function supportsLiveAudio(modelName: string): boolean {
   const model = modelName.replace(/^models\//, '');
   return /^gemini-(?:3\.8-live(?:-extended-thinking)?|3\.1-flash-live-preview|2\.5-flash-native-audio(?:-.+)?)$/i.test(model);
@@ -63,7 +59,7 @@ async function getLiveModel(): Promise<string> {
   const headers = { 'x-goog-api-key': config.geminiApiKey };
   const configuredModel = config.geminiLiveModel.replace(/^models\//, '');
   const configuredResponse = await fetchGemini(
-    `${apiBaseUrl}/models/${encodeURIComponent(configuredModel)}`,
+    `${config.geminiApiBaseUrl}/models/${encodeURIComponent(configuredModel)}`,
     { headers },
   );
 
@@ -77,7 +73,7 @@ async function getLiveModel(): Promise<string> {
     }
   }
 
-  const modelsResponse = await fetchGemini(`${apiBaseUrl}/models?pageSize=1000`, { headers });
+  const modelsResponse = await fetchGemini(`${config.geminiApiBaseUrl}/models?pageSize=1000`, { headers });
   const modelsBody = (await modelsResponse.json()) as {
     models?: GeminiModel[];
     error?: { message?: string };
@@ -112,7 +108,7 @@ async function getLiveModel(): Promise<string> {
 
 async function createLiveToken(): Promise<string> {
   const now = Date.now();
-  const response = await fetchGemini(`${apiBaseUrl}/auth_tokens`, {
+  const response = await fetchGemini(`${config.geminiApiBaseUrl}/auth_tokens`, {
     method: 'POST',
     headers: {
       'x-goog-api-key': config.geminiApiKey,
@@ -167,12 +163,15 @@ export class GeminiService {
     if (!config.geminiApiKey) {
       throw new GeminiServiceError('GEMINI_API_KEY is not configured on the backend.', 503);
     }
+    if (!config.geminiApiBaseUrl) {
+      throw new GeminiServiceError('GEMINI_API_BASE_URL is not configured on the backend.', 503);
+    }
 
     const embeddings: number[][] = [];
     for (let offset = 0; offset < texts.length; offset += 32) {
       const batch = texts.slice(offset, offset + 32);
       const response = await fetchGemini(
-        `${apiBaseUrl}/models/${encodeURIComponent(config.geminiEmbeddingModel)}:batchEmbedContents`,
+        `${config.geminiApiBaseUrl}/models/${encodeURIComponent(config.geminiEmbeddingModel)}:batchEmbedContents`,
         {
           method: 'POST',
           headers: {
@@ -224,6 +223,12 @@ export class GeminiService {
     if (!config.geminiApiKey) {
       throw new GeminiServiceError('GEMINI_API_KEY is not configured on the backend.', 503);
     }
+    if (!config.geminiApiBaseUrl) {
+      throw new GeminiServiceError('GEMINI_API_BASE_URL is not configured on the backend.', 503);
+    }
+    if (!config.geminiWebsocketBaseUrl) {
+      throw new GeminiServiceError('GEMINI_WEBSOCKET_BASE_URL is not configured on the backend.', 503);
+    }
 
     const model = await getLiveModel();
     const ephemeralToken = await createLiveToken();
@@ -263,7 +268,7 @@ export class GeminiService {
       provider: 'Google Gemini',
       message: `Secure Live token ready for ${agent.name}. Connect your microphone to start speaking.`,
       ephemeralToken,
-      websocketUrl: websocketBaseUrl,
+      websocketUrl: config.geminiWebsocketBaseUrl,
       voiceName: agent.voice,
       systemInstruction,
       welcomeMessage: agent.welcomeMessage,

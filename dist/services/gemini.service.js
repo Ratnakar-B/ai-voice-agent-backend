@@ -12,8 +12,6 @@ class GeminiServiceError extends Error {
     }
 }
 exports.GeminiServiceError = GeminiServiceError;
-const apiBaseUrl = 'https://generativelanguage.googleapis.com/v1beta';
-const websocketBaseUrl = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 function supportsLiveAudio(modelName) {
     const model = modelName.replace(/^models\//, '');
     return /^gemini-(?:3\.8-live(?:-extended-thinking)?|3\.1-flash-live-preview|2\.5-flash-native-audio(?:-.+)?)$/i.test(model);
@@ -36,7 +34,7 @@ async function fetchGemini(url, init) {
 async function getLiveModel() {
     const headers = { 'x-goog-api-key': env_1.config.geminiApiKey };
     const configuredModel = env_1.config.geminiLiveModel.replace(/^models\//, '');
-    const configuredResponse = await fetchGemini(`${apiBaseUrl}/models/${encodeURIComponent(configuredModel)}`, { headers });
+    const configuredResponse = await fetchGemini(`${env_1.config.geminiApiBaseUrl}/models/${encodeURIComponent(configuredModel)}`, { headers });
     if (configuredResponse.ok) {
         const model = (await configuredResponse.json());
         if (model.supportedGenerationMethods?.includes('bidiGenerateContent') &&
@@ -44,7 +42,7 @@ async function getLiveModel() {
             return model.name.replace(/^models\//, '');
         }
     }
-    const modelsResponse = await fetchGemini(`${apiBaseUrl}/models?pageSize=1000`, { headers });
+    const modelsResponse = await fetchGemini(`${env_1.config.geminiApiBaseUrl}/models?pageSize=1000`, { headers });
     const modelsBody = (await modelsResponse.json());
     if (!modelsResponse.ok) {
         throw new GeminiServiceError(modelsBody.error?.message ?? 'Could not retrieve available Gemini Live models.', 502);
@@ -62,7 +60,7 @@ async function getLiveModel() {
 }
 async function createLiveToken() {
     const now = Date.now();
-    const response = await fetchGemini(`${apiBaseUrl}/auth_tokens`, {
+    const response = await fetchGemini(`${env_1.config.geminiApiBaseUrl}/auth_tokens`, {
         method: 'POST',
         headers: {
             'x-goog-api-key': env_1.config.geminiApiKey,
@@ -108,10 +106,13 @@ class GeminiService {
         if (!env_1.config.geminiApiKey) {
             throw new GeminiServiceError('GEMINI_API_KEY is not configured on the backend.', 503);
         }
+        if (!env_1.config.geminiApiBaseUrl) {
+            throw new GeminiServiceError('GEMINI_API_BASE_URL is not configured on the backend.', 503);
+        }
         const embeddings = [];
         for (let offset = 0; offset < texts.length; offset += 32) {
             const batch = texts.slice(offset, offset + 32);
-            const response = await fetchGemini(`${apiBaseUrl}/models/${encodeURIComponent(env_1.config.geminiEmbeddingModel)}:batchEmbedContents`, {
+            const response = await fetchGemini(`${env_1.config.geminiApiBaseUrl}/models/${encodeURIComponent(env_1.config.geminiEmbeddingModel)}:batchEmbedContents`, {
                 method: 'POST',
                 headers: {
                     'x-goog-api-key': env_1.config.geminiApiKey,
@@ -143,6 +144,12 @@ class GeminiService {
     static async createVoiceSession(agent, documentContexts = [], timeZone = 'UTC') {
         if (!env_1.config.geminiApiKey) {
             throw new GeminiServiceError('GEMINI_API_KEY is not configured on the backend.', 503);
+        }
+        if (!env_1.config.geminiApiBaseUrl) {
+            throw new GeminiServiceError('GEMINI_API_BASE_URL is not configured on the backend.', 503);
+        }
+        if (!env_1.config.geminiWebsocketBaseUrl) {
+            throw new GeminiServiceError('GEMINI_WEBSOCKET_BASE_URL is not configured on the backend.', 503);
         }
         const model = await getLiveModel();
         const ephemeralToken = await createLiveToken();
@@ -180,7 +187,7 @@ class GeminiService {
             provider: 'Google Gemini',
             message: `Secure Live token ready for ${agent.name}. Connect your microphone to start speaking.`,
             ephemeralToken,
-            websocketUrl: websocketBaseUrl,
+            websocketUrl: env_1.config.geminiWebsocketBaseUrl,
             voiceName: agent.voice,
             systemInstruction,
             welcomeMessage: agent.welcomeMessage,

@@ -61,9 +61,10 @@ function bridgeSockets(client: WebSocket, upstream: WebSocket): void {
 }
 
 async function connectToGemini(): Promise<WebSocket> {
-  const url = new URL(
-    'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',
-  );
+  if (!config.geminiTranscriptionWebsocketBaseUrl) {
+    throw new Error('GEMINI_TRANSCRIPTION_WEBSOCKET_BASE_URL is not configured on the backend.');
+  }
+  const url = new URL(config.geminiTranscriptionWebsocketBaseUrl);
   url.searchParams.set('key', config.geminiApiKey);
   const upstream = new WebSocket(url, { perMessageDeflate: false });
 
