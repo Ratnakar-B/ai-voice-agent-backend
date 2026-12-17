@@ -44,10 +44,15 @@ app.use('/api/conversations', conversations_route_1.default);
 app.use('/api/dashboard', dashboard_route_1.default);
 app.use('/api/voice', voice_route_1.default);
 app.use(errorMiddleware_1.errorMiddleware);
-void (0, connection_1.connectDatabase)().then(() => {
+void (0, connection_1.connectDatabase)()
+    .then(() => {
     const server = (0, node_http_1.createServer)(app);
     (0, gemini_transcription_proxy_1.attachGeminiTranscriptionProxy)(server);
     server.listen(env_1.config.port, () => {
         console.log(`VoicePilot API running on http://localhost:${env_1.config.port}`);
     });
+})
+    .catch((error) => {
+    console.error('Server startup failed:', error);
+    process.exitCode = 1;
 });

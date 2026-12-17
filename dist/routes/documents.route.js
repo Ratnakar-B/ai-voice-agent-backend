@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const mongoose_1 = __importDefault(require("mongoose"));
 const express_1 = require("express");
 const multer_1 = __importDefault(require("multer"));
+const node_crypto_1 = require("node:crypto");
 const promises_1 = require("node:fs/promises");
 const node_path_1 = require("node:path");
 const mammoth_1 = __importDefault(require("mammoth"));
@@ -83,6 +84,9 @@ router.post('/upload', authMiddleware_1.authMiddleware, upload.single('file'), a
     const file = req.file;
     if (!file)
         return res.status(400).json({ message: 'No file attached.' });
+    let temporaryFilePath = file.path;
+    let storedFilePath;
+    let documentCreated = false;
     try {
         if (mongoose_1.default.connection.readyState !== 1) {
             throw new rag_service_1.RagServiceError('Document uploads require a connected MongoDB Atlas database for vector indexing.', 503);
@@ -92,9 +96,14 @@ router.post('/upload', authMiddleware_1.authMiddleware, upload.single('file'), a
             return res.status(422).json({ message: 'No readable text was found in the document.' });
         }
         const cappedContent = content.slice(0, 100000);
+        const storageName = `${(0, node_crypto_1.randomUUID)()}${(0, node_path_1.extname)(file.originalname).toLowerCase()}`;
+        storedFilePath = (0, node_path_1.join)(env_1.config.uploadDir, storageName);
+        await (0, promises_1.rename)(file.path, storedFilePath);
+        temporaryFilePath = undefined;
         const newDocument = await document_model_1.DocumentModel.create({
             userId: currentUser.id,
             name: file.originalname,
+            storageName,
             size: `${Math.max(1, Math.round(file.size / 1024))} KB`,
             sizeBytes: file.size,
             status: 'processing',
@@ -102,6 +111,7 @@ router.post('/upload', authMiddleware_1.authMiddleware, upload.single('file'), a
             uploadedAt: new Date(),
             embeddingDimensions: env_1.config.geminiEmbeddingDimensions,
         });
+        documentCreated = true;
         try {
             await rag_service_1.RagService.indexDocument({
                 userId: currentUser.id,
@@ -129,9 +139,16 @@ router.post('/upload', authMiddleware_1.authMiddleware, upload.single('file'), a
         }
     }
     finally {
-        await (0, promises_1.unlink)(file.path).catch((error) => {
-            console.error('Could not remove temporary uploaded document.', error);
-        });
+        if (temporaryFilePath) {
+            await (0, promises_1.unlink)(temporaryFilePath).catch((error) => {
+                console.error('Could not remove temporary uploaded document.', error);
+            });
+        }
+        if (storedFilePath && !documentCreated) {
+            await (0, promises_1.unlink)(storedFilePath).catch((error) => {
+                console.error('Could not remove uploaded document after its database record was not created.', error);
+            });
+        }
     }
 });
 router.post('/ask', authMiddleware_1.authMiddleware, async (req, res) => {
@@ -295,13 +312,23 @@ router.get('/', authMiddleware_1.authMiddleware, async (req, res) => {
 router.delete('/:id', authMiddleware_1.authMiddleware, async (req, res) => {
     const currentUser = req.user;
     if (mongoose_1.default.connection.readyState === 1) {
-        const existing = await document_model_1.DocumentModel.findOne({ _id: req.params.id, userId: currentUser.id }).select('_id');
+        const existing = await document_model_1.DocumentModel.findOne({ _id: req.params.id, userId: currentUser.id }).select('_id storageName');
         if (!existing)
             return res.status(404).json({ message: 'Document not found.' });
         await documentChunk_model_1.DocumentChunkModel.deleteMany({ documentId: existing._id, userId: currentUser.id });
         const removed = await document_model_1.DocumentModel.findOneAndDelete({ _id: req.params.id, userId: currentUser.id });
         if (!removed)
             return res.status(404).json({ message: 'Document not found.' });
+        if (existing.storageName) {
+            if ((0, node_path_1.basename)(existing.storageName) !== existing.storageName) {
+                console.error('Could not remove uploaded document because its stored filename is invalid.');
+            }
+            else {
+                await (0, promises_1.unlink)((0, node_path_1.join)(env_1.config.uploadDir, existing.storageName)).catch((error) => {
+                    console.error('Could not remove uploaded document from storage.', error);
+                });
+            }
+        }
         return res.json({ message: 'Document deleted', document: normalizeDocument(removed) });
     }
     const docIndex = store_1.documents.findIndex((doc) => doc.id === req.params.id && doc.userId === currentUser?.id);

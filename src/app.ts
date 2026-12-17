@@ -51,10 +51,15 @@ app.use('/api/voice', voiceRouter);
 
 app.use(errorMiddleware);
 
-void connectDatabase().then(() => {
-  const server = createServer(app);
-  attachGeminiTranscriptionProxy(server);
-  server.listen(config.port, () => {
-    console.log(`VoicePilot API running on http://localhost:${config.port}`);
+void connectDatabase()
+  .then(() => {
+    const server = createServer(app);
+    attachGeminiTranscriptionProxy(server);
+    server.listen(config.port, () => {
+      console.log(`VoicePilot API running on http://localhost:${config.port}`);
+    });
+  })
+  .catch((error: unknown) => {
+    console.error('Server startup failed:', error);
+    process.exitCode = 1;
   });
-});

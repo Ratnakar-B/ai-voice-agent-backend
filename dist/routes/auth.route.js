@@ -17,6 +17,7 @@ const normalizeUser = (user) => ({
 });
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const isProductionDatabaseUnavailable = () => process.env.NODE_ENV === 'production' && mongoose_1.default.connection.readyState !== 1;
 const router = (0, express_1.Router)();
 router.post('/register', async (req, res) => {
     const body = isRecord(req.body) ? req.body : {};
@@ -40,6 +41,9 @@ router.post('/register', async (req, res) => {
     }
     if (password.length < 8 || password.length > 256) {
         return res.status(400).json({ message: 'Password must be between 8 and 256 characters.' });
+    }
+    if (isProductionDatabaseUnavailable()) {
+        return res.status(503).json({ message: 'Account service is temporarily unavailable. Please try again later.' });
     }
     const passwordHash = await (0, password_1.hashPassword)(password);
     if (mongoose_1.default.connection.readyState === 1) {
@@ -88,6 +92,9 @@ router.post('/login', async (req, res) => {
     }
     if (password.length > 256) {
         return res.status(400).json({ message: 'Password must be 256 characters or fewer.' });
+    }
+    if (isProductionDatabaseUnavailable()) {
+        return res.status(503).json({ message: 'Account service is temporarily unavailable. Please try again later.' });
     }
     if (mongoose_1.default.connection.readyState === 1) {
         const user = await user_model_1.UserModel.findOne({ email: normalizedEmail });

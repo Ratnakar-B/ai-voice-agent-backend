@@ -92,3 +92,12 @@ The compiled files are generated in the `server/dist` directory.
 cd server
 npm start
 ```
+
+## Deploy on Render
+
+Set the service root directory to `server`, then use these commands:
+
+- **Build Command:** `npm ci --include=dev && npm run build`
+- **Start Command:** `npm start`
+
+The build requires development dependencies, including TypeScript and `@types/node`. Keep them in `devDependencies`; `npm ci --include=dev` ensures Render installs them even when `NODE_ENV=production`.

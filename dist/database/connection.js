@@ -10,7 +10,13 @@ const connectDatabase = async () => {
     if (mongoose_1.default.connection.readyState === 1) {
         return true;
     }
-    if (!env_1.config.mongodbUri || env_1.config.mongodbUri.includes('localhost') === false && env_1.config.mongodbUri.includes('mongodb+srv') === false) {
+    if (env_1.config.nodeEnv === 'production' && !process.env.MONGODB_URI?.trim()) {
+        throw new Error('MONGODB_URI must be configured in production.');
+    }
+    if (!/^mongodb(?:\+srv)?:\/\//.test(env_1.config.mongodbUri)) {
+        if (env_1.config.nodeEnv === 'production') {
+            throw new Error('A valid MongoDB URI must be configured in production.');
+        }
         console.warn('MongoDB URI not configured; continuing with in-memory app data layer.');
         return false;
     }
@@ -24,6 +30,10 @@ const connectDatabase = async () => {
         return true;
     }
     catch (error) {
+        if (env_1.config.nodeEnv === 'production') {
+            console.error('MongoDB connection failed; production server cannot start.', error);
+            throw error;
+        }
         console.error('MongoDB connection failed. Continuing in demo-memory mode.', error);
         return false;
     }

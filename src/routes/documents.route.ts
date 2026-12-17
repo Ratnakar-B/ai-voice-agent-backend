@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 import { Router } from 'express';
 import multer from 'multer';
-import { readFile, unlink } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { readFile, rename, unlink } from 'node:fs/promises';
+import { basename, extname, join } from 'node:path';
 import mammoth from 'mammoth';
 import pdfParse from 'pdf-parse';
 import { config } from '../config/env';
@@ -89,6 +90,10 @@ router.post('/upload', authMiddleware, upload.single('file'), async (req: Authen
 
   if (!file) return res.status(400).json({ message: 'No file attached.' });
 
+  let temporaryFilePath: string | undefined = file.path;
+  let storedFilePath: string | undefined;
+  let documentCreated = false;
+
   try {
     if (mongoose.connection.readyState !== 1) {
       throw new RagServiceError('Document uploads require a connected MongoDB Atlas database for vector indexing.', 503);
@@ -100,9 +105,15 @@ router.post('/upload', authMiddleware, upload.single('file'), async (req: Authen
     }
 
     const cappedContent = content.slice(0, 100000);
+    const storageName = `${randomUUID()}${extname(file.originalname).toLowerCase()}`;
+    storedFilePath = join(config.uploadDir, storageName);
+    await rename(file.path, storedFilePath);
+    temporaryFilePath = undefined;
+
     const newDocument = await DocumentModel.create({
       userId: currentUser!.id,
       name: file.originalname,
+      storageName,
       size: `${Math.max(1, Math.round(file.size / 1024))} KB`,
       sizeBytes: file.size,
       status: 'processing',
@@ -110,6 +121,7 @@ router.post('/upload', authMiddleware, upload.single('file'), async (req: Authen
       uploadedAt: new Date(),
       embeddingDimensions: config.geminiEmbeddingDimensions,
     });
+    documentCreated = true;
 
     try {
       await RagService.indexDocument({
@@ -135,9 +147,16 @@ router.post('/upload', authMiddleware, upload.single('file'), async (req: Authen
       throw error;
     }
   } finally {
-    await unlink(file.path).catch((error: unknown) => {
-      console.error('Could not remove temporary uploaded document.', error);
-    });
+    if (temporaryFilePath) {
+      await unlink(temporaryFilePath).catch((error: unknown) => {
+        console.error('Could not remove temporary uploaded document.', error);
+      });
+    }
+    if (storedFilePath && !documentCreated) {
+      await unlink(storedFilePath).catch((error: unknown) => {
+        console.error('Could not remove uploaded document after its database record was not created.', error);
+      });
+    }
   }
 });
 
@@ -314,11 +333,20 @@ router.delete('/:id', authMiddleware, async (req: AuthenticatedRequest, res) => 
   const currentUser = req.user;
 
   if (mongoose.connection.readyState === 1) {
-    const existing = await DocumentModel.findOne({ _id: req.params.id, userId: currentUser!.id }).select('_id');
+    const existing = await DocumentModel.findOne({ _id: req.params.id, userId: currentUser!.id }).select('_id storageName');
     if (!existing) return res.status(404).json({ message: 'Document not found.' });
     await DocumentChunkModel.deleteMany({ documentId: existing._id, userId: currentUser!.id });
     const removed = await DocumentModel.findOneAndDelete({ _id: req.params.id, userId: currentUser!.id });
     if (!removed) return res.status(404).json({ message: 'Document not found.' });
+    if (existing.storageName) {
+      if (basename(existing.storageName) !== existing.storageName) {
+        console.error('Could not remove uploaded document because its stored filename is invalid.');
+      } else {
+        await unlink(join(config.uploadDir, existing.storageName)).catch((error: unknown) => {
+          console.error('Could not remove uploaded document from storage.', error);
+        });
+      }
+    }
     return res.json({ message: 'Document deleted', document: normalizeDocument(removed) });
   }
 

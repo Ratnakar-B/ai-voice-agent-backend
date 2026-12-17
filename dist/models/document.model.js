@@ -38,6 +38,7 @@ const mongoose_1 = __importStar(require("mongoose"));
 const documentSchema = new mongoose_1.Schema({
     userId: { type: mongoose_1.Schema.Types.ObjectId, ref: 'User', required: true },
     name: { type: String, required: true },
+    storageName: { type: String },
     size: { type: String, required: true },
     sizeBytes: { type: Number },
     content: { type: String, required: true, select: false },
